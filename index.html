@@ -1,0 +1,150 @@
+<!doctype html>
+
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>text to pdf converter</title>
+  <style>
+    :root{--accent:#0b74de}
+    body{font-family:system-ui,Segoe UI,Roboto,Arial;margin:18px;background:#f7f9fc;color:#222}
+    .wrap{max-width:900px;margin:0 auto}
+    h1{font-size:18px;margin-bottom:8px}
+    .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+    .toolbar select,.toolbar input[type=color],.toolbar button{height:36px;padding:6px 8px;border-radius:8px;border:1px solid #ddd;background:white}
+    .toolbar button{cursor:pointer}
+    #editor{min-height:420px;border:1px solid #ddd;border-radius:8px;padding:16px;background:white;overflow:auto}
+    #title{width:100%;padding:8px;margin-bottom:8px;border-radius:8px;border:1px solid #ddd}
+    .small{font-size:13px;color:#666;margin-top:6px}
+    .row{display:flex;gap:8px}
+    .filewrap{display:flex;align-items:center;gap:8px}
+    .actions{margin-top:12px;display:flex;gap:10px}
+    .note{font-size:13px;color:#444;margin-top:8px}
+    @media (max-width:600px){.toolbar{gap:6px}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>text to pdf converter</h1><input id="title" placeholder="Document title (optional)" />
+
+<div class="toolbar" role="toolbar">
+  <button type="button" onclick="exec('bold')"><b>B</b></button>
+  <button type="button" onclick="exec('italic')"><i>I</i></button>
+  <button type="button" onclick="exec('underline')"><u>U</u></button>
+
+  <select id="fontSize" onchange="setFontSize(this.value)">
+    <option value="">Font size</option>
+    <option value="12">12px</option>
+    <option value="14">14px</option>
+    <option value="16">16px</option>
+    <option value="18">18px</option>
+    <option value="22">22px</option>
+    <option value="26">26px</option>
+    <option value="32">32px</option>
+  </select>
+
+  <input type="color" id="colorPicker" title="Text color" onchange="setColor(this.value)" />
+
+  <select id="fontName" onchange="setFontName(this.value)">
+    <option value="">Font family</option>
+    <option value="Arial">Arial</option>
+    <option value="Times New Roman">Times New Roman</option>
+    <option value="Georgia">Georgia</option>
+    <option value="Courier New">Courier New</option>
+    <option value="Roboto">Roboto</option>
+  </select>
+
+  <div class="filewrap">
+    <label style="cursor:pointer;border:1px dashed #ccc;padding:6px 10px;border-radius:8px;background:#fff">
+      Insert image <input id="imgfile" type="file" accept="image/*" style="display:none" onchange="insertImage(event)" />
+    </label>
+    <button type="button" onclick="insertImageUrl()">Insert image URL</button>
+  </div>
+
+  <button type="button" onclick="clearEditor()">Clear</button>
+</div>
+
+<div id="editor" contenteditable="true" spellcheck="true">
+  <p style="margin:0">Start typing here... (use toolbar to format)</p>
+</div>
+
+<div class="actions">
+  <button id="downloadPdf">Download PDF</button>
+  <button id="downloadA4">Download A4 PDF</button>
+  <button id="copyHtml">Copy HTML (for Blogger)</button>
+</div>
+
+<p class="note">How to use: Type or paste text, format with toolbar (color, bold, italic, size), insert images. Click "Download PDF" to save as PDF. Click "Copy HTML" to copy the full HTML of the editor area and paste into Blogger's HTML post editor.</p>
+
+  </div>  <!-- Libraries: html2canvas + jsPDF (CDN) -->  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>  <script>
+    const { jsPDF } = window.jspdf;
+
+    function exec(cmd){ document.execCommand(cmd, false, null); }
+    function setFontSize(size){ if(!size) return; document.execCommand('fontSize', false, 7); // workaround
+      // replace <font size="7"> with style
+      const sel = window.getSelection(); if(!sel.rangeCount) return;
+      const range = sel.getRangeAt(0);
+      const span = document.createElement('span'); span.style.fontSize = size + 'px';
+      span.appendChild(range.extractContents()); range.insertNode(span);
+    }
+    function setColor(col){ document.execCommand('foreColor', false, col); }
+    function setFontName(name){ if(!name) return; document.execCommand('fontName', false, name); }
+
+    function insertImage(e){
+      const file = e.target.files[0]; if(!file) return;
+      const reader = new FileReader();
+      reader.onload = function(ev){ insertImgElem(ev.target.result); }
+      reader.readAsDataURL(file);
+      e.target.value = '';
+    }
+    function insertImageUrl(){ const url = prompt('Paste image URL'); if(!url) return; insertImgElem(url); }
+    function insertImgElem(src){ const img = document.createElement('img'); img.src = src; img.style.maxWidth='100%'; img.style.display='block'; img.style.margin='8px 0'; img.alt='Image'; const sel = window.getSelection(); if(!sel.rangeCount){ document.getElementById('editor').appendChild(img); } else { const range = sel.getRangeAt(0); range.insertNode(img); }
+    }
+
+    function clearEditor(){ if(confirm('Clear editor content?')) document.getElementById('editor').innerHTML=''; }
+
+    async function generatePdf(a4=false){
+      const editor = document.getElementById('editor');
+      const title = document.getElementById('title').value || '';
+      // temporarily wrap to set white background and width
+      const wrapper = document.createElement('div');
+      wrapper.style.padding='20px'; wrapper.style.background='white'; wrapper.style.width = a4 ? '793px':'768px'; // roughly A4 px at 96dpi
+      wrapper.innerHTML = '';
+      if(title) wrapper.innerHTML += `<h2 style="font-family:inherit">${escapeHtml(title)}</h2>`;
+      // clone editor content
+      const clone = editor.cloneNode(true);
+      // remove contenteditable attr to avoid caret artifacts
+      clone.querySelectorAll('[contenteditable]').forEach(n=>n.removeAttribute('contenteditable'));
+      wrapper.appendChild(clone);
+
+      document.body.appendChild(wrapper);
+      const scale = 2; // increase resolution
+      const canvas = await html2canvas(wrapper, { scale, useCORS:true, allowTaint:true });
+      const imgData = canvas.toDataURL('image/jpeg', 0.95);
+      const pdf = new jsPDF('p', 'pt', a4 ? 'a4' : [canvas.width/scale, canvas.height/scale]);
+      const imgProps = pdf.getImageProperties(imgData);
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pdfHeight = (imgProps.height * pdfWidth) / imgProps.width;
+      pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight);
+      const name = (title? title.replace(/[^a-z0-9]/gi,'_').slice(0,30):'document') + '.pdf';
+      pdf.save(name);
+      wrapper.remove();
+    }
+
+    function escapeHtml(s){ return s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'); }
+
+    document.getElementById('downloadPdf').addEventListener('click', ()=>generatePdf(false));
+    document.getElementById('downloadA4').addEventListener('click', ()=>generatePdf(true));
+
+    document.getElementById('copyHtml').addEventListener('click', ()=>{
+      const editor = document.getElementById('editor');
+      const title = document.getElementById('title').value || '';
+      const html = `<div style="font-family:inherit;padding:10px">${title?`<h2>${title}</h2>`:''}${editor.innerHTML}</div>`;
+      navigator.clipboard.writeText(html).then(()=>alert('Editor HTML copied. Now paste in Blogger → New post → HTML view.'))
+      .catch(()=>alert('Copy failed. You can manually select and copy the editor content.'));
+    });
+
+    // small UX: focus editor on load
+    window.addEventListener('load', ()=>{ document.getElementById('editor').focus(); });
+  </script></body>
+</html>
